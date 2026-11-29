@@ -31,4 +31,4 @@ Credentials are configured server-side; neither the email nor the hash appears i
 
 46 tests pass, including migration from the old schema, authentication, brute-force throttling, HTTPS cookie attributes, expiry/logout, cross-origin rejection, edit validation, optimistic concurrency, persistence after restart, CSV safety and existing public form/catalog/SEO/conversion tests. Syntax checks pass. TSG Chrome checked the requested login, a demo lead update and persisted values after refresh. The 390px phone viewport has no horizontal overflow. Local preview contains a clearly labeled demo record in a temporary database, with no production lead changes.
 
-Status: built and verified locally; production publication/configuration still pending.
+Status: publication authorized and source pushed to main; login configured in Railway. Deployment blocked by the workspace’s unpaid subscription. The active site is still dba112d, so neither migration nor the dashboard is live. See STUDIO-REDESIGN.md for the combined release.
