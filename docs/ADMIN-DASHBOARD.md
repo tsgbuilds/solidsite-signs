@@ -18,7 +18,7 @@ This is an intake/follow-up dashboard. Changing status does not send a proposal,
 - Preserve DATA_DIR=/data, SITE_URL=https://solidsitesigns.com and all current settings.
 - Set ADMIN_EMAIL and ADMIN_PASSWORD_HASH using the user-approved login. The chosen password has already been hashed into the ignored, mode-0600 local file `artifacts/admin-env.json`. Do not commit or print that file.
 - `node scripts/hash-admin-password.mjs` accepts a replacement password on stdin and returns a salted scrypt hash when future changes are authorized.
-- Before deployment, make a consistent SQLite backup using SQLite's backup facility or VACUUM INTO through the authenticated Railway Console. Never copy only the database file while WAL writes may be active.
+- On first dashboard startup, the app creates a consistent `VACUUM INTO` backup at `/data/quotes-before-admin-v1.sqlite` before adding columns; permissions are 0600. Existing backups are never overwritten. A backup failure stops the migration. Remote shell access is not configured on this Railway account, so the verified migration owns this backup step.
 - Deploy this branch's reviewed commit to main through the existing Railway integration. On first start, the app adds notes, follow_up and revision columns; existing payloads and idempotency keys remain intact.
 - Verify the live login, read existing leads, logout, and anonymous API denial. Avoid submitting a synthetic production lead.
 - Rollback: redeploy dba112d if needed. Added columns are compatible with the prior reader, so retained lead edits can be recovered on re-release.

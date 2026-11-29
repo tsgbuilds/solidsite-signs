@@ -58,7 +58,7 @@ test('existing database migrates without losing a quote or its idempotency key',
   const dir=await mkdtemp(join(tmpdir(),'signs-migration-')); t.after(()=>rm(dir,{recursive:true,force:true}));
   const db=new DatabaseSync(join(dir,'quotes.sqlite')); db.exec("CREATE TABLE quotes(reference TEXT PRIMARY KEY, request_key TEXT UNIQUE, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, company TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', payload TEXT NOT NULL)");
   db.prepare('INSERT INTO quotes VALUES (?,?,?,?,?,?,?,?)').run('SS-AAAAAAAAAAAA','old-key','old-hash','2026-11-01','SolidSite','solidsite-signs-website','new',JSON.stringify(sample)); db.close();
-  const { openQuoteStore }=await import('../lib/quotes.mjs'); const store=openQuoteStore(dir); assert.equal(store.dashboard()[0].email,sample.email); assert.equal(store.dashboard()[0].notes,''); assert.equal(store.dashboard()[0].revision,0); store.close();
+  const { openQuoteStore }=await import('../lib/quotes.mjs'); const store=openQuoteStore(dir); assert.equal(store.dashboard()[0].email,sample.email); assert.equal(store.dashboard()[0].notes,''); assert.equal(store.dashboard()[0].revision,0); store.close(); const backup=new DatabaseSync(join(dir,'quotes-before-admin-v1.sqlite'),{readOnly:true}); assert.equal(backup.prepare('SELECT count(*) AS n FROM quotes').get().n,1); assert.equal(backup.prepare('PRAGMA table_info(quotes)').all().some(c=>c.name==='revision'),false); backup.close();
 });
 test('admin shell has no tracking, no credentials and public pages retain team access', async t => {
   const f=await fixture(t); const response=await f.request('/admin'); const html=await response.text();
