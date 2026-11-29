@@ -1,3 +1,4 @@
+import { createAdmin, STATUSES, validateLeadUpdate, exportCsv } from './lib/admin.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
@@ -68,7 +69,7 @@ async function parseBody(req) {
   throw Object.assign(new Error('Please use the project request form.'), { status: 415 });
 }
 
-export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'data'), siteUrl = process.env.SITE_URL || '', redirectHosts = process.env.REDIRECT_HOSTS || '', adminToken = process.env.ADMIN_TOKEN || '', trustProxy = process.env.TRUST_PROXY === '1', googleAdsConversionSendTo = process.env.GOOGLE_ADS_CONVERSION_SEND_TO, rateLimit = 10, rateWindow = 15 * 60 * 1000 } = {}) {
+export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'data'), siteUrl = process.env.SITE_URL || '', redirectHosts = process.env.REDIRECT_HOSTS || '', adminToken = process.env.ADMIN_TOKEN || '', adminEmail = process.env.ADMIN_EMAIL || '', adminPasswordHash = process.env.ADMIN_PASSWORD_HASH || '', trustProxy = process.env.TRUST_PROXY === '1', googleAdsConversionSendTo = process.env.GOOGLE_ADS_CONVERSION_SEND_TO, rateLimit = 10, rateWindow = 15 * 60 * 1000 } = {}) {
   const siteOrigin = siteUrl ? new URL(siteUrl).origin : '';
   const siteHostname = siteUrl ? new URL(siteUrl).hostname.toLowerCase().replace(/\.$/, '') : '';
   // Public identifier verified from the dedicated Signs action on November 10, 2026.
@@ -81,6 +82,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'dat
   redirectHostnames.delete(siteHostname);
   const store = openQuoteStore(dataDir);
   const buckets = new Map();
+  const admin = createAdmin({ email: adminEmail, hash: adminPasswordHash, secure: siteOrigin.startsWith('https://') });
   const server = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -113,11 +115,42 @@ export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'dat
       }
       if (url.pathname.startsWith('/api/') || url.pathname === '/healthz') res.setHeader('X-Robots-Tag', 'noindex');
       if (url.pathname === '/healthz' && ['GET', 'HEAD'].includes(req.method)) return json(200, { ok: true });
-      if (url.pathname === '/api/admin/leads') {
-        if (req.method !== 'GET') return json(405, { error: 'Method not allowed.' });
-        const token = req.headers.authorization?.replace(/^Bearer /, '');
-        if (!equalSecret(token, adminToken)) return json(401, { error: 'Authentication required.' });
-        return json(200, { leads: store.list(100) });
+      if (['/admin', '/admin/', '/admin.html'].includes(url.pathname)) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        if (!['GET', 'HEAD'].includes(req.method)) return json(405, { error: 'Method not allowed.' });
+        return html(200, await readFile(resolve(PUBLIC, 'admin.html'), 'utf8'));
+      }
+      if (url.pathname.startsWith('/api/admin/')) {
+        const route = url.pathname;
+        const read = ['GET', 'HEAD'].includes(req.method);
+        if (!read && (req.headers.origin !== (siteOrigin || `http://${req.headers.host}`) || req.headers['x-signs-admin'] !== '1' || req.headers['sec-fetch-site'] === 'cross-site')) return json(403, { error: 'Please use the team dashboard.' });
+        if (route === '/api/admin/login' && req.method === 'POST') {
+          const result = await admin.login(await parseBody(req), req.socket.remoteAddress);
+          if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
+          if (result.status === 429) res.setHeader('Retry-After', '900');
+          return json(result.status, result.error ? { error: result.error } : { ok: true });
+        }
+        // Preserve the existing read-only integration token; edits require a browser session.
+        const integration = route === '/api/admin/leads' && req.method === 'GET' && equalSecret(req.headers.authorization?.replace(/^Bearer /, ''), adminToken);
+        if (!admin.authenticated(req) && !integration) return json(401, { error: 'Please sign in to continue.' });
+        if (route === '/api/admin/logout' && req.method === 'POST') {
+          res.setHeader('Set-Cookie', admin.logout(req)); return json(200, { ok: true });
+        }
+        if (route === '/api/admin/leads' && req.method === 'GET') return json(200, integration ? { leads: store.list(100) } : { leads: store.dashboard(), statuses: STATUSES });
+        if (route === '/api/admin/export.csv' && req.method === 'GET') {
+          res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="solidsite-signs-leads.csv"', 'Cache-Control': 'no-store' });
+          return res.end(exportCsv(store.dashboard()));
+        }
+        const match = route.match(/^\/api\/admin\/leads\/(SS-[A-F0-9]{12})$/);
+        if (match && req.method === 'PATCH') {
+          const input = await parseBody(req);
+          if (!validateLeadUpdate(input)) return json(400, { error: 'Check the status, follow-up date and notes (8,000 characters maximum).' });
+          const result = store.update(match[1], input);
+          if (result.missing) return json(404, { error: 'Lead not found.' });
+          if (result.conflict) return json(409, { error: 'This lead was changed in another session. Refresh before editing again; copy your unsaved notes first.' });
+          return json(200, result);
+        }
+        return json(405, { error: 'Method not allowed.' });
       }
       if (url.pathname === '/api/quotes') {
         if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return json(405, { error: 'Please submit the project form.' }); }
@@ -147,7 +180,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'dat
       if (!['GET', 'HEAD'].includes(req.method)) { res.setHeader('Allow', 'GET, HEAD'); return json(405, { error: 'Method not allowed.' }); }
       if (url.pathname === '/robots.txt') {
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-        return res.end(req.method === 'HEAD' ? undefined : `User-agent: *\nDisallow: /api/\n${siteOrigin ? `Sitemap: ${siteOrigin}/sitemap.xml\n` : ''}`);
+        return res.end(req.method === 'HEAD' ? undefined : `User-agent: *\nDisallow: /api/\nDisallow: /admin\n${siteOrigin ? `Sitemap: ${siteOrigin}/sitemap.xml\n` : ''}`);
       }
       if (url.pathname === '/sitemap.xml' && siteOrigin) {
         res.writeHead(200, { 'Content-Type': TYPES['.xml'] });
@@ -171,7 +204,7 @@ export function createApp({ dataDir = process.env.DATA_DIR || resolve(ROOT, 'dat
       if (page) {
         const catalog = page.catalog ? getCatalog() : undefined;
         const seo = renderSeoHead(page, siteOrigin, catalog);
-        let html = content.toString().replace('<!-- SEO_HEAD -->', seo.head);
+        let html = content.toString().replace('<!-- SEO_HEAD -->', seo.head).replace('</footer>', '<a class="team-login-link" href="/admin" rel="nofollow">Team login</a></footer>');
         if (adsSendTo) html = html.replace('<head>', `<head><meta name="signs-google-ads" content="${adsSendTo}"><script src="/ads.js" defer></script>`);
         // Render current attribution into the form for visitors submitting without JS.
         // A first-party session also carries the latest tagged visit through internal navigation.

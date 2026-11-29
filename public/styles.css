@@ -99,3 +99,5 @@
 .banner-product img{display:block;width:100%;height:clamp(190px,24vw,325px);object-fit:contain;background:#fff}
 .banner-product figcaption{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 18px;padding:10px 14px;font-size:14px}
 .banner-product figcaption a{text-decoration:underline;text-underline-offset:3px}
+
+.team-login-link{display:block;width:min(1320px,calc(100% - 48px));margin:20px auto 0;font-size:12px;color:inherit;text-decoration:underline;text-underline-offset:3px;opacity:.75}
